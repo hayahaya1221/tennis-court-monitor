@@ -2,9 +2,11 @@
   "version": 1,
   "sites": {
     "bunkyo": {
-      "seen": [],
+      "seen": [
+        "bunkyo|2027-01-09|18-21|第１コート"
+      ],
       "lastErrorDay": "2026-12-03",
-      "lastSuccess": "2026-12-03 12:43:24 JST",
+      "lastSuccess": "2026-12-03 15:28:39 JST",
       "daysInspected": 40
     },
     "sumida": {
