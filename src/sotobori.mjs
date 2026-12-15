@@ -30,7 +30,13 @@ export function parseDailyGrid(rows) {
 }
 
 async function guard(page,heading,court=null){
-  await page.getByText(heading,{exact:true}).first().waitFor({state:'visible',timeout:WAIT});
+  // Identify the heading using the visible text rather than a standalone DOM node.
+  try {
+    await page.waitForFunction(heading=>document.body?.innerText.split(/\n/).map(s=>s.trim()).filter(Boolean)[0]===heading,heading,{timeout:WAIT});
+  } catch(error) {
+    const first=(await page.locator('body').innerText().catch(()=>'' )).split(/\n/).map(s=>s.trim()).filter(Boolean)[0]||'(empty)';
+    throw Error('外濠公園: 画面認識失敗: expected='+heading+' actual='+first.slice(0,80)+' path='+new URL(page.url()).pathname);
+  }
   const body=await page.locator('body').innerText();
   if(new URL(page.url()).origin!==new URL(SOTOBORI_URL).origin||
     !((await page.title()).includes('外濠公園総合グラウンド予約システム'))||
@@ -53,8 +59,17 @@ async function enterCourt(page,court){
   if(!response?.ok())throw Error('外濠公園: HTTP '+response?.status());
   await guard(page,'トップメニュー');
   await clickPublic(page.getByAltText('空き状況の確認',{exact:true}),page);
-  await guard(page,'検索方法選択');
-  await clickPublic(page.getByAltText('施設で確認',{exact:true}),page);
+  const heading=await page.waitForFunction(()=>{
+    const first=document.body?.innerText.split(/\n/).map(s=>s.trim()).filter(Boolean)[0];
+    return ['検索方法選択','室場選択'].includes(first)?first:false;
+  },null,{timeout:WAIT}).then(h=>h.jsonValue()).catch(async()=>{
+    const first=(await page.locator('body').innerText().catch(()=>'' )).split(/\n/).map(s=>s.trim()).filter(Boolean)[0]||'(empty)';
+    throw Error('外濠公園: 検索開始画面が想定外: '+first.slice(0,80));
+  });
+  if(heading==='検索方法選択'){
+    await guard(page,'検索方法選択');
+    await clickPublic(page.getByAltText('施設で確認',{exact:true}),page);
+  }
   await guard(page,'室場選択');
   await clickPublic(page.getByRole('link',{name:new RegExp(court.label.replace(/[（）]/g,'.'))}),page);
   await guard(page,'利用日選択',court);
