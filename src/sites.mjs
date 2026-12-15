@@ -55,7 +55,8 @@ async function setSelected(page,c,desired){
   try{
     await setCalendarSelection({read,click:()=>label.click({timeout:10000}),pause:()=>page.waitForTimeout(500)},desired);
   }catch(error){
-    throw Error('日付・コートの選択操作に失敗: '+c.date+' '+c.court+' '+error.message);
+    const state=await read().catch(()=>null);
+    throw Error('日付・コートの選択操作に失敗: '+c.date+' '+c.court+' desired='+desired+' state='+JSON.stringify(state)+' '+error.message);
   }
 }
 
@@ -370,7 +371,9 @@ async function enterCalendar(page,site){
 /** If any date fails, throw: incomplete scans must never be treated as "no availability". */
 export async function scanSite(browser,site,from,{delayMs=800}={}){
   const until=addMonths(from,2);
-  const page=await browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
+  const newPage=()=>browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
+  let page=await newPage();
+  let calendarRestarts=0;
   const raw=[];
   const inspected=new Set();
   try{
@@ -384,15 +387,38 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
       for(const date of [...new Set(result.candidates.map(x=>x.date))].sort()){
         // Earlier dates may have changed the calendar's DOM or availability.
         // Resolve the current coordinates again before inspecting each date.
-        const fresh=await dayCandidates(page,site,date,date);
-        if(!fresh.inspected.includes(date))throw Error('カレンダーから対象日が消失: '+date);
-        raw.push(...await selectAndInspectDate(page,site,fresh.candidates,date,delayMs));
+        const inspect=async()=>{
+          const fresh=await dayCandidates(page,site,date,date);
+          if(!fresh.inspected.includes(date))throw Error('カレンダーから対象日が消失: '+date);
+          return selectAndInspectDate(page,site,fresh.candidates,date,delayMs);
+        };
+        try{
+          raw.push(...await inspect());
+        }catch(error){
+          // Recover only from recognized calendar-selection errors, once for
+          // this date, with at most three restarts in one scan. Never modify
+          // the site's DOM or bypass authentication or unexpected dialogs.
+          const reason=error instanceof Error?error.message:String(error);
+          if(site!=='bunkyo'||calendarRestarts>=3||
+             !new URL(page.url()).pathname.endsWith(CALENDAR_PATH)||
+             !/^(日付・コートの選択操作に失敗:|日付・コートの選択が確定していません:|エラー後の再選択が確定していません:)/.test(reason))throw error;
+          await ensureNoChallenge(page);
+          if((await visibleModalDetails(page)).length)throw error;
+          calendarRestarts++;
+          console.log('Calendar recovery '+calendarRestarts+'/3: '+reason);
+          await page.close();
+          page=await newPage();
+          await page.waitForTimeout(1500);
+          await enterCalendar(page,site);
+          await displayRange(page,site,start);
+          raw.push(...await inspect());
+        }
       }
     }
     // A site may only expose part of its booking window. We report actual checked dates.
     // At least one date must have been checked to classify the run as successful.
     if(!inspected.size)throw new Error('対象施設の空きカレンダーを読み取れない');
-    return {site,from,until,daysInspected:inspected.size,raw};
+    return {site,from,until,daysInspected:inspected.size,raw,calendarRestarts};
   }catch(error){
     const diagnostics=await captureSafePageState(page);
     const message=error instanceof Error?error.message:String(error);
