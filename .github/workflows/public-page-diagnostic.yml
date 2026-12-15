@@ -55,7 +55,7 @@ jobs:
             if(!response?.ok())throw Error('HTTP '+response?.status());
             await inspect('home');
             const entry=page.locator('a:visible, button:visible, input[type=image]:visible').filter({hasText:'空き状況を確認'}).first();
-            const alt=page.getByAltText('空き状況を確認',{exact:true}).first();
+            const alt=page.getByAltText('空き状況の確認',{exact:true}).first();
             if(await entry.count())await entry.click({timeout:15000});
             else if(await alt.count())await alt.click({timeout:15000});
             else await page.goto(root+'?op=shisetsu',{waitUntil:'domcontentloaded',timeout:45000});
@@ -68,6 +68,26 @@ jobs:
               await page.waitForLoadState('domcontentloaded');
               await page.waitForTimeout(1500);
               await inspect('court A');
+              const day=page.locator('a:visible').filter({hasText:/^[○〇△]$/}).first();
+              if(await day.count()){
+                await day.click({timeout:15000});
+                await page.waitForLoadState('domcontentloaded');
+                await inspect('daily A');
+                await page.getByRole('link',{name:'戻る',exact:true}).click();
+                await page.waitForLoadState('domcontentloaded');
+              }
+              const next=page.locator('a[href*="op=monthly"]:visible').first();
+              if(await next.count()){
+                await next.click({timeout:15000});
+                await page.waitForLoadState('domcontentloaded');
+                await inspect('next month A');
+                const open=page.locator('a:visible').filter({hasText:/^[○〇△]$/}).first();
+                if(await open.count()){
+                  await open.click({timeout:15000});
+                  await page.waitForLoadState('domcontentloaded');
+                  await inspect('next month daily A');
+                }
+              }
             }
           } finally { await browser.close(); }
           JS
