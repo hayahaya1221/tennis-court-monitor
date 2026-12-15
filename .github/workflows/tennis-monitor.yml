@@ -29,7 +29,7 @@ jobs:
           STATE_PATH: state/seen.json
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
-          TARGET_SITES: 'bunkyo'
+          TARGET_SITES: 'bunkyo,sotobori'
           REQUIRE_LINE: '1'
           BETWEEN_DAY_REQUESTS_MS: '1000'
       - name: Keep deduplication state for the next run

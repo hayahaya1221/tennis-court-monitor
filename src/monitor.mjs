@@ -1,8 +1,9 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {chromium} from 'playwright';
-import {bunkyoNotifications,sumidaNotifications,novelSlots,slotKey,formatNotice,japanNow} from './slots.mjs';
+import {bunkyoNotifications,sumidaNotifications,sotoboriNotifications,SITE_NAMES,novelSlots,slotKey,formatNotice,japanNow} from './slots.mjs';
 import {scanSite} from './sites.mjs';
+import {scanSotobori} from './sotobori.mjs';
 import {splitNoticeBatches,sendLinePush} from './notify.mjs';
 
 const statePath=resolve(process.env.STATE_PATH || './state/seen.json');
@@ -15,9 +16,9 @@ currentState.sites ||= {};
 
 // Run only Bunkyo by default. Other sites are scanned only when explicitly requested.
 const targetSites=(process.env.TARGET_SITES ?? 'bunkyo').split(',').map(s=>s.trim()).filter(Boolean);
-const supportedSites=new Set(['bunkyo','sumida']);
+const supportedSites=new Set(['bunkyo','sumida','sotobori']);
 if(!targetSites.length || new Set(targetSites).size!==targetSites.length || targetSites.some(s=>!supportedSites.has(s))){
-  throw new Error('TARGET_SITES は bunkyo または sumida を重複なしで指定してください');
+  throw new Error('TARGET_SITES は bunkyo、sumida または sotobori を重複なしで指定してください');
 }
 
 const lineToken=process.env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -43,8 +44,8 @@ try{
   for(const site of targetSites){
     const state=currentState.sites[site]??{seen:[],lastErrorDay:null};
     try{
-      const found=await scanSite(browser,site,checked.date,{delayMs:Number(process.env.BETWEEN_DAY_REQUESTS_MS || 800)});
-      const matches=site==='bunkyo'?bunkyoNotifications(found.raw):sumidaNotifications(found.raw);
+      const found=site==='sotobori' ? await scanSotobori(browser,checked.date,{delayMs:Number(process.env.BETWEEN_DAY_REQUESTS_MS || 800)}) : await scanSite(browser,site,checked.date,{delayMs:Number(process.env.BETWEEN_DAY_REQUESTS_MS || 800)});
+      const matches=site==='bunkyo'?bunkyoNotifications(found.raw):site==='sotobori'?sotoboriNotifications(found.raw):sumidaNotifications(found.raw);
       const newMatches=novelSlots(matches,state.seen??[]);
       // A silent/console-only run does not consume the notification's "unseen" state.
       let delivered=true;
@@ -69,7 +70,7 @@ try{
       const reason=error instanceof Error?error.message:String(error);
       if(state.lastErrorDay!==checked.date){
         try{
-          await notify(`【監視取得エラー】${site==='bunkyo'?'竹早':'錦糸公園'}テニスコート\n${checked.time}\n空きなしとは判定していません。原因：${reason.slice(0,320)}`);
+          await notify(`【監視取得エラー】${SITE_NAMES[site]}\n${checked.time}\n空きなしとは判定していません。原因：${reason.slice(0,320)}`);
           state.lastErrorDay=checked.date;
         }catch(e){console.error('Error notification failed:',e.message);}
       }
