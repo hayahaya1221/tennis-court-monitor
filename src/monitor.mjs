@@ -45,7 +45,9 @@ try{
     const state=currentState.sites[site]??{seen:[],lastErrorDay:null};
     try{
       const found=site==='sotobori' ? await scanSotobori(browser,checked.date,{delayMs:Number(process.env.BETWEEN_DAY_REQUESTS_MS || 800)}) : await scanSite(browser,site,checked.date,{delayMs:Number(process.env.BETWEEN_DAY_REQUESTS_MS || 800)});
-      const matches=site==='bunkyo'?bunkyoNotifications(found.raw):site==='sotobori'?sotoboriNotifications(found.raw):sumidaNotifications(found.raw);
+      const matched=site==='bunkyo'?bunkyoNotifications(found.raw):site==='sotobori'?sotoboriNotifications(found.raw):sumidaNotifications(found.raw);
+      // Adjacent display ranges can overlap. One unique slot yields one notice.
+      const matches=[...new Map(matched.map(slot=>[slotKey(slot),slot])).values()];
       const newMatches=novelSlots(matches,state.seen??[]);
       // A silent/console-only run does not consume the notification's "unseen" state.
       let delivered=true;

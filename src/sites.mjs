@@ -1,4 +1,5 @@
 import {addDays, addMonths, MATCH_URLS} from './slots.mjs';
+import {setCalendarSelection} from './calendar-selection.mjs';
 
 const NEXT_BUTTON = '次へ進む';
 const BACK_BUTTON = '前に戻る';
@@ -37,6 +38,38 @@ function calendarLabel(page,c){
     .locator('td').nth(c.cellIndex).locator('label');
 }
 
+async function setSelected(page,c,desired){
+  const label=calendarLabel(page,c);
+  const read=async()=>{
+    const state=await label.evaluate((el,expected)=>{
+      const row=el.closest('tr');
+      const court=row?.querySelector('td')?.innerText.trim().split('\n')[0].trim();
+      if(court!==expected)throw Error('選択対象コートが変化しました');
+      const input=el.querySelector('input[type="checkbox"]');
+      if(!input)throw Error('選択用チェックボックスが見つかりません');
+      return {active:el.classList.contains('active'),checked:input.checked,
+        disabled:input.disabled||el.hasAttribute('disabled')||el.classList.contains('disabled')};
+    },c.court,{timeout:10000});
+    return state;
+  };
+  try{
+    await setCalendarSelection({read,click:()=>label.click({timeout:10000}),pause:()=>page.waitForTimeout(500)},desired);
+  }catch(error){
+    const state=await read().catch(()=>null);
+    throw Error('日付・コートの選択操作に失敗: '+c.date+' '+c.court+' desired='+desired+' state='+JSON.stringify(state)+' '+error.message);
+  }
+}
+
+async function assertOnlyBatchSelected(page,batch,date){
+  const selection=await page.evaluate(items=>{
+    const labels=[...document.querySelectorAll('table tr td label')].filter(l=>l.querySelector('input[type="checkbox"]'));
+    const expected=new Set(items.map(c=>document.querySelectorAll('table')[c.tableIndex]?.querySelectorAll('tr')[c.rowIndex]?.querySelectorAll('td')[c.cellIndex]?.querySelector('label')));
+    const active=labels.filter(l=>l.classList.contains('active')||l.querySelector('input[type="checkbox"]').checked);
+    return {ready:active.length===items.length&&active.every(l=>expected.has(l)&&l.classList.contains('active')&&l.querySelector('input[type="checkbox"]').checked),selected:active.length};
+  },batch);
+  if(!selection.ready)throw Error('日付・コートの選択が確定していません: '+date+' ('+batch.length+'件, 選択中 '+selection.selected+'件)');
+}
+
 async function reselectAfterNoDateError(page,batch,date){
   // Verified on the public reservation page: this exact validation dialog has
   // a single "閉じる" button. Never dismiss other/unknown dialogs automatically.
@@ -47,21 +80,11 @@ async function reselectAfterNoDateError(page,batch,date){
 
   // The button can be rejected despite active/checked DOM attributes. Generate
   // fresh UI click events by clearing the batch and choosing it again once.
-  for(const c of batch){
-    const label=calendarLabel(page,c);
-    const classes=(await label.getAttribute('class')??'').split(/\s+/);
-    const checked=await label.locator('input[type="checkbox"]').isChecked();
-    if(classes.includes('active')||checked)await label.click();
-  }
+  for(const c of batch)await setSelected(page,c,false);
   await page.waitForTimeout(1000);
-  for(const c of batch)await calendarLabel(page,c).click();
+  for(const c of batch)await setSelected(page,c,true);
   await page.waitForTimeout(SELECTION_SETTLE_MS);
-  const ready=await page.evaluate(items=>items.every(c=>{
-    const row=document.querySelectorAll('table')[c.tableIndex]?.querySelectorAll('tr')[c.rowIndex];
-    const label=row?.querySelectorAll('td')[c.cellIndex]?.querySelector('label');
-    return !!label?.classList.contains('active') && !!label.querySelector('input[type="checkbox"]')?.checked;
-  }),batch);
-  if(!ready)throw new Error(`エラー後の再選択が確定していません: ${date} (${batch.length}件)`);
+  await assertOnlyBatchSelected(page,batch,date);
 }
 
 async function onPath(page, path) {
@@ -222,16 +245,9 @@ async function selectAndInspectDate(page,site,candidates,date,delayMs){
   // Keep the working, date-based selection flow, splitting only when needed.
   for(let offset=0;offset<selected.length;offset+=MAX_SELECTED_CELLS){
     const batch=selected.slice(offset,offset+MAX_SELECTED_CELLS);
-    for(const c of batch)await calendarLabel(page,c).click();
-    // Date selection is reflected in the DOM immediately, but the site's
-    // navigation handler can still be processing it. Allow it to settle.
+    for(const c of batch)await setSelected(page,c,true);
     await page.waitForTimeout(SELECTION_SETTLE_MS);
-    const ready=await page.evaluate(items=>items.every(c=>{
-      const row=document.querySelectorAll('table')[c.tableIndex]?.querySelectorAll('tr')[c.rowIndex];
-      const label=row?.querySelectorAll('td')[c.cellIndex]?.querySelector('label');
-      return !!label?.classList.contains('active') && !!label.querySelector('input[type="checkbox"]')?.checked;
-    }),batch);
-    if(!ready)throw new Error(`日付・コートの選択が確定していません: ${date} (${batch.length}件)`);
+    await assertOnlyBatchSelected(page,batch,date);
 
     await clickButton(page,NEXT_BUTTON);
     try{
@@ -283,12 +299,9 @@ async function selectAndInspectDate(page,site,candidates,date,delayMs){
     results.push(...await timeAvailability(page,site,date));
     await clickButton(page,BACK_BUTTON);
     await waitCalendar(page);
-    // Preserve the successful version's deselection behavior after returning.
-    for(const c of batch){
-      const label=calendarLabel(page,c);
-      const active=await label.getAttribute('class');
-      if((active??'').split(/\s+/).includes('active'))await label.click();
-    }
+    // Returning can preserve or clear selection; never blindly toggle.
+    for(const c of batch)await setSelected(page,c,false);
+    await assertOnlyBatchSelected(page,[],date);
     if(delayMs)await page.waitForTimeout(delayMs);
   }
   return results;
@@ -358,7 +371,9 @@ async function enterCalendar(page,site){
 /** If any date fails, throw: incomplete scans must never be treated as "no availability". */
 export async function scanSite(browser,site,from,{delayMs=800}={}){
   const until=addMonths(from,2);
-  const page=await browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
+  const newPage=()=>browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
+  let page=await newPage();
+  let calendarRestarts=0;
   const raw=[];
   const inspected=new Set();
   try{
@@ -370,13 +385,40 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
       const result=await dayCandidates(page,site,until,from);
       for(const day of result.inspected)inspected.add(day);
       for(const date of [...new Set(result.candidates.map(x=>x.date))].sort()){
-        raw.push(...await selectAndInspectDate(page,site,result.candidates,date,delayMs));
+        // Earlier dates may have changed the calendar's DOM or availability.
+        // Resolve the current coordinates again before inspecting each date.
+        const inspect=async()=>{
+          const fresh=await dayCandidates(page,site,date,date);
+          if(!fresh.inspected.includes(date))throw Error('カレンダーから対象日が消失: '+date);
+          return selectAndInspectDate(page,site,fresh.candidates,date,delayMs);
+        };
+        try{
+          raw.push(...await inspect());
+        }catch(error){
+          // Recover only from recognized calendar-selection errors, once for
+          // this date, with at most three restarts in one scan. Never modify
+          // the site's DOM or bypass authentication or unexpected dialogs.
+          const reason=error instanceof Error?error.message:String(error);
+          if(site!=='bunkyo'||calendarRestarts>=3||
+             !new URL(page.url()).pathname.endsWith(CALENDAR_PATH)||
+             !/^(日付・コートの選択操作に失敗:|日付・コートの選択が確定していません:|エラー後の再選択が確定していません:)/.test(reason))throw error;
+          await ensureNoChallenge(page);
+          if((await visibleModalDetails(page)).length)throw error;
+          calendarRestarts++;
+          console.log('Calendar recovery '+calendarRestarts+'/3: '+reason);
+          await page.close();
+          page=await newPage();
+          await page.waitForTimeout(1500);
+          await enterCalendar(page,site);
+          await displayRange(page,site,start);
+          raw.push(...await inspect());
+        }
       }
     }
     // A site may only expose part of its booking window. We report actual checked dates.
     // At least one date must have been checked to classify the run as successful.
     if(!inspected.size)throw new Error('対象施設の空きカレンダーを読み取れない');
-    return {site,from,until,daysInspected:inspected.size,raw};
+    return {site,from,until,daysInspected:inspected.size,raw,calendarRestarts};
   }catch(error){
     const diagnostics=await captureSafePageState(page);
     const message=error instanceof Error?error.message:String(error);
