@@ -13,12 +13,18 @@
         "bunkyo|2027-02-14|18-21|第４コート"
       ],
       "lastErrorDay": "2026-12-14",
-      "lastSuccess": "2026-12-15 08:36:23 JST",
+      "lastSuccess": "2026-12-15 10:48:27 JST",
       "daysInspected": 40
     },
     "sumida": {
       "seen": [],
       "lastErrorDay": "2026-11-18"
+    },
+    "sotobori": {
+      "seen": [],
+      "lastErrorDay": null,
+      "lastSuccess": "2026-12-15 10:48:27 JST",
+      "daysInspected": 63
     }
   }
 }
