@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,3 +21,16 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - name: Read-only live scan (no LINE, no reservations)
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import {japanNow} from './src/slots.mjs';
+          import {scanSotobori} from './src/sotobori.mjs';
+          const browser=await chromium.launch();
+          try{
+            const result=await scanSotobori(browser,japanNow().date);
+            console.log(JSON.stringify(result));
+          }finally{await browser.close();}
+          JS

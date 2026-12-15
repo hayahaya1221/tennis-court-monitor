@@ -2,6 +2,7 @@
 export const MATCH_URLS = Object.freeze({
   bunkyo: 'https://www.shisetsu.city.bunkyo.lg.jp/user/Home',
   sumida: 'https://yoyaku03.city.sumida.lg.jp/user/Home',
+  sotobori: 'https://yoyaku-sotobori.jp/index.php',
 });
 
 export function addDays(iso, days) {
@@ -74,6 +75,12 @@ export function bunkyoNotifications(slots) {
     .sort((a,b) => a.date.localeCompare(b.date) || a.courts[0].localeCompare(b.courts[0]));
 }
 
+export const SITE_NAMES=Object.freeze({bunkyo:'竹早テニスコート',sumida:'錦糸公園テニスコート',sotobori:'外濠公園テニスコート'});
+
+export function sotoboriNotifications(slots) {
+  return slots.map(({date,court})=>({site:'sotobori',date,from:18,to:21,courts:[court]})).sort((a,b)=>a.date.localeCompare(b.date)||a.courts[0].localeCompare(b.courts[0]));
+}
+
 export function slotKey(x) { return `${x.site}|${x.date}|${x.from}-${x.to}|${x.courts.join('+')}`; }
 
 export function novelSlots(current, previousKeys) {
@@ -82,9 +89,9 @@ export function novelSlots(current, previousKeys) {
 }
 
 export function formatNotice(slot, timestamp) {
-  const title = slot.site === 'bunkyo' ? '竹早テニスコート' : '錦糸公園テニスコート';
+  const title = SITE_NAMES[slot.site];
   const court = slot.courts.length === 1 ? slot.courts[0]
     : slot.courts[0] === slot.courts[1] ? `${slot.courts[0]}（2時間連続）`
     : `${slot.from}:00～${slot.from + 1}:00 ${slot.courts[0]}／${slot.from + 1}:00～${slot.to}:00 ${slot.courts[1]}`;
-  return `【夜間空き】${title}\n${slot.date}（${dayOfWeek(slot.date)}）${slot.from}:00～${slot.to}:00\nコート：${court}\n確認：${timestamp}\n予約：https://${new URL(MATCH_URLS[slot.site]).host}/user/Home`;
+  return `【夜間空き】${title}\n${slot.date}（${dayOfWeek(slot.date)}）${slot.from}:00～${slot.to}:00\nコート：${court}\n確認：${timestamp}\n予約：${MATCH_URLS[slot.site]}`;
 }
