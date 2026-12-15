@@ -61,9 +61,17 @@ jobs:
             else await page.goto(root+'?op=shisetsu',{waitUntil:'domcontentloaded',timeout:45000});
             await page.waitForLoadState('domcontentloaded');
             await page.waitForTimeout(1500);
+            await inspect('search method');
+            const byFacility=page.getByAltText('施設で確認',{exact:true});
+            if(await byFacility.count())await byFacility.click({timeout:15000});
+            await page.waitForLoadState('domcontentloaded');
             await inspect('facility');
+            const facility=page.getByRole('link',{name:'外濠公園総合グラウンド',exact:true});
+            if(await facility.count())await facility.click({timeout:15000});
+            await page.waitForLoadState('domcontentloaded');
             const court=page.getByText('Aコート（グラウンド側）',{exact:false}).first();
-            if(await court.count() && await court.isVisible()){
+            if(!(await court.count())||!(await court.isVisible()))throw Error('Court selection not reached');
+            {
               await court.click({timeout:15000});
               await page.waitForLoadState('domcontentloaded');
               await page.waitForTimeout(1500);
