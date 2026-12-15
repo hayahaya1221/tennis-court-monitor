@@ -1,0 +1,73 @@
+name: Public booking page diagnostic
+on:
+  push:
+    branches: ['probe/sotobori-20261215']
+    paths: ['.github/workflows/public-page-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Inspect public pages (no login or booking)
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch();
+          const page=await browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
+          const root='https://yoyaku-sotobori.jp/index.php';
+          async function inspect(name) {
+            const data=await page.evaluate(()=>{
+              const visible=e=>!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);
+              return {
+                path:location.pathname,
+                title:document.title,
+                body:document.body.innerText.slice(0,16000),
+                controls:[...document.querySelectorAll('a, button, input, select, img')].filter(visible).slice(0,160).map(e=>({
+                  tag:e.tagName, type:e.getAttribute('type'), name:e.getAttribute('name'), id:e.id,
+                  text:(e.innerText||e.getAttribute('alt')||e.getAttribute('aria-label')||(e.matches('input[type=submit],input[type=button],input[type=image]')?e.value:'')||'').trim().slice(0,150),
+                  destination:e.matches('a')?(()=>{try{const u=new URL(e.href);return u.origin===location.origin?u.pathname+(u.searchParams.has('op')?'?op='+u.searchParams.get('op'):''):null}catch{return null}})():null
+                })),
+                tables:[...document.querySelectorAll('table')].filter(visible).slice(0,8).map(t=>({
+                  rows:t.rows.length,
+                  sample:[...t.rows].slice(0,12).map(r=>[...r.cells].map(c=>({
+                    text:c.innerText.trim().slice(0,80), class:c.className,
+                    images:[...c.querySelectorAll('img')].map(i=>({alt:i.alt,src:(i.getAttribute('src')||'').split('?')[0]}))
+                  })))
+                }))
+              };
+            });
+            if(/CAPTCHA|認証に失敗|Verify you are human|Just a moment|アクセス制限/.test(data.title+' '+data.body)||await page.locator('iframe[src*="challenges.cloudflare.com"]').count())throw Error('Protection detected; stop');
+            console.log(name+' '+JSON.stringify(data));
+          }
+          try {
+            const response=await page.goto(root,{waitUntil:'domcontentloaded',timeout:45000});
+            if(!response?.ok())throw Error('HTTP '+response?.status());
+            await inspect('home');
+            const entry=page.locator('a:visible, button:visible, input[type=image]:visible').filter({hasText:'空き状況を確認'}).first();
+            const alt=page.getByAltText('空き状況を確認',{exact:true}).first();
+            if(await entry.count())await entry.click({timeout:15000});
+            else if(await alt.count())await alt.click({timeout:15000});
+            else await page.goto(root+'?op=shisetsu',{waitUntil:'domcontentloaded',timeout:45000});
+            await page.waitForLoadState('domcontentloaded');
+            await page.waitForTimeout(1500);
+            await inspect('facility');
+            const court=page.getByText('Aコート（グラウンド側）',{exact:false}).first();
+            if(await court.count() && await court.isVisible()){
+              await court.click({timeout:15000});
+              await page.waitForLoadState('domcontentloaded');
+              await page.waitForTimeout(1500);
+              await inspect('court A');
+            }
+          } finally { await browser.close(); }
+          JS
