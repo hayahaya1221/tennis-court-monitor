@@ -12,7 +12,7 @@
         "bunkyo|2027-02-14|18-21|第３コート",
         "bunkyo|2027-02-14|18-21|第４コート"
       ],
-      "lastErrorDay": "2026-12-25",
+      "lastErrorDay": "2026-12-26",
       "lastSuccess": "2026-12-15 10:48:27 JST",
       "daysInspected": 40
     },
@@ -23,7 +23,7 @@
     "sotobori": {
       "seen": [],
       "lastErrorDay": "2026-12-25",
-      "lastSuccess": "2026-12-25 22:39:56 JST",
+      "lastSuccess": "2026-12-26 04:49:11 JST",
       "daysInspected": 63
     }
   }
