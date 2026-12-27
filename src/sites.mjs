@@ -1,5 +1,5 @@
 import {addDays, addMonths, MATCH_URLS} from './slots.mjs';
-import {setCalendarSelection} from './calendar-selection.mjs';
+import {setCalendarSelection,SelectionMismatch} from './calendar-selection.mjs';
 
 const NEXT_BUTTON = '次へ進む';
 const BACK_BUTTON = '前に戻る';
@@ -10,7 +10,14 @@ const SELECTION_SETTLE_MS = 3000;
 const NAVIGATION_TIMEOUT_MS = 60000;
 const NO_DATE_SELECTED_MESSAGE = '照会または申込をする日を選択してください。';
 
+// Handle both spellings of the loading class. A visible table can still be masked.
+const LOADING_MASK='body.loading-indicator, body.Loading-indicator';
+async function waitUnmasked(page){
+  await page.locator(LOADING_MASK).waitFor({state:'detached',timeout:NAVIGATION_TIMEOUT_MS});
+}
+
 async function clickButton(page, label) {
+  await waitUnmasked(page);
   // The booking UI keeps buttons for inactive tabs in the DOM. On the Bunkyo
   // home page, five buttons read "検索", but only one is visible. Some visible
   // navigation buttons also have aria-hidden="true", so don't use getByRole.
@@ -39,6 +46,7 @@ function calendarLabel(page,c){
 }
 
 async function setSelected(page,c,desired){
+  await waitUnmasked(page);
   const label=calendarLabel(page,c);
   const read=async()=>{
     const state=await label.evaluate((el,expected)=>{
@@ -53,10 +61,10 @@ async function setSelected(page,c,desired){
     return state;
   };
   try{
-    await setCalendarSelection({read,click:()=>label.click({timeout:10000}),pause:()=>page.waitForTimeout(500)},desired);
+    await setCalendarSelection({read,click:async()=>{await waitUnmasked(page);await label.click({timeout:10000});},pause:()=>page.waitForTimeout(500)},desired);
   }catch(error){
     const state=await read().catch(()=>null);
-    throw Error('日付・コートの選択操作に失敗: '+c.date+' '+c.court+' desired='+desired+' state='+JSON.stringify(state)+' '+error.message);
+    throw Error('日付・コートの選択操作に失敗: '+c.date+' '+c.court+' desired='+desired+' state='+JSON.stringify(state)+' '+error.message,{cause:error});
   }
 }
 
@@ -76,7 +84,7 @@ async function reselectAfterNoDateError(page,batch,date){
   const modal=page.locator('[role="dialog"][aria-modal="true"]:visible').first();
   await modal.locator('button').filter({hasText:'閉じる'}).first().click({timeout:10000});
   await modal.waitFor({state:'hidden',timeout:10000});
-  await page.locator('body.Loading-indicator').waitFor({state:'hidden',timeout:NAVIGATION_TIMEOUT_MS});
+  await waitUnmasked(page);
 
   // The button can be rejected despite active/checked DOM attributes. Generate
   // fresh UI click events by clearing the batch and choosing it again once.
@@ -97,22 +105,23 @@ async function onPath(page, path) {
 async function waitCalendar(page) {
   await onPath(page, CALENDAR_PATH);
   await page.locator('table').first().waitFor({state:'visible',timeout:NAVIGATION_TIMEOUT_MS});
+  await waitUnmasked(page);
 }
 
 async function captureSafePageState(page) {
   // Report only page structure in the public Actions log. Never save page HTML,
   // URLs with query strings, form values, cookies, or user credentials.
   try {
-    return await page.evaluate(() => ({
+    return await page.evaluate(mask => ({
       path: location.pathname,
       title: document.title.slice(0,100),
       readyState: document.readyState,
       tableCount: document.querySelectorAll('table').length,
       visibleTableCount: [...document.querySelectorAll('table')]
         .filter(t => !!(t.offsetWidth || t.offsetHeight || t.getClientRects().length)).length,
-      loadingIndicator: !!document.querySelector('body.Loading-indicator'),
+      loadingIndicator: !!document.querySelector(mask),
       mainHeading: document.querySelector('h2')?.textContent?.trim().slice(0,80) ?? null
-    }));
+    }),LOADING_MASK);
   } catch(error) {
     return {diagnosticsUnavailable: error instanceof Error ? error.name : 'unknown'};
   }
@@ -123,7 +132,7 @@ async function selectFacility(page, name) {
   // list. Wait for it to disappear before interacting with the visible label.
   // Checking the underlying <input> directly is unreliable because the styled
   // <label> intercepts pointer events on these pages.
-  await page.locator('body.Loading-indicator').waitFor({state:'hidden',timeout:45000});
+  await waitUnmasked(page);
   await page.locator('label.custom-control-label').filter({hasText:name}).first().click({timeout:45000});
 }
 
@@ -197,7 +206,7 @@ function normalizeSumidaCourt(s) {
   return x ? `${x[1]}面` : null;
 }
 
-async function timeAvailability(page, site, date) {
+async function timeAvailability(page, site, date, batch) {
   // The time grid can be slow even after the URL changes. Do not wait for
   // unrelated page resources to finish loading before checking its own UI.
   await page.waitForURL(url=>url.pathname.endsWith(TIME_PATH),{
@@ -205,6 +214,7 @@ async function timeAvailability(page, site, date) {
   });
   await page.locator('.events-group').first().waitFor({state:'visible',timeout:NAVIGATION_TIMEOUT_MS});
   await ensureNoChallenge(page);
+  await waitUnmasked(page);
   const rows=await page.evaluate((site)=>{
     return [...document.querySelectorAll('.events-group')].map(row=>{
       const name=row.querySelector('.room-name')?.innerText.trim() ?? row.innerText.split('\n')[0].trim();
@@ -220,9 +230,12 @@ async function timeAvailability(page, site, date) {
     });
   },site);
   const output=[];
+  const pending=new Set(batch.map(c=>c.court));
   for(const r of rows){
     if(site==='bunkyo'){
       if(!/^(第[１-５1-5]コート)(?:平日|土日祝)/.test(r.name)) continue;
+      const court=r.name.split('\n')[0].trim();
+      if(!pending.delete(court))throw Error('時間帯画面の対象コートが一致しません: '+date+' '+court);
       const f=r.cells.find(x=>x.letter==='Ｆ'||x.letter==='F');
       if(!f) throw new Error(`F区分の列が見つからない: ${date} ${r.name}`);
       if(f.bookable)output.push({date,court:normalizeBunkyoCourt(r.name)});
@@ -235,6 +248,7 @@ async function timeAvailability(page, site, date) {
       }
     }
   }
+  if(site==='bunkyo'&&pending.size)throw Error('時間帯画面に対象コートがありません: '+date+' '+[...pending].join(','));
   return output;
 }
 
@@ -281,14 +295,14 @@ async function selectAndInspectDate(page,site,candidates,date,delayMs){
             timeout:NAVIGATION_TIMEOUT_MS,waitUntil:'commit'
           });
         }catch(retryError){
-          const diagnostic=await page.evaluate(()=>({
+          const diagnostic=await page.evaluate(mask=>({
             path:location.pathname,
-            loading:document.body.classList.contains('Loading-indicator'),
+            loading:!!document.querySelector(mask),
             activeSelections:document.querySelectorAll('table label.active').length,
             checkedSelections:document.querySelectorAll('table label input[type="checkbox"]:checked').length,
             alerts:[...document.querySelectorAll('[role="alert"],.alert-danger')]
               .slice(0,3).map(el=>el.textContent.trim().slice(0,150))
-          })).catch(()=>({path:new URL(page.url()).pathname,diagnosticsUnavailable:true}));
+          }),LOADING_MASK).catch(()=>({path:new URL(page.url()).pathname,diagnosticsUnavailable:true}));
           const retryModals=await visibleModalDetails(page);
           throw new Error(`時間帯画面への遷移に失敗: ${date} (${batch.length}件), 1回再試行済み (日付未選択エラー時は選択し直し), 状態=${JSON.stringify(diagnostic)}, modal=${JSON.stringify(retryModals)}, 原因=${retryError.message}`);
         }
@@ -296,15 +310,35 @@ async function selectAndInspectDate(page,site,candidates,date,delayMs){
         throw new Error(`想定外の画面へ遷移しました: ${date}, 現在 ${currentPath}`);
       }
     }
-    results.push(...await timeAvailability(page,site,date));
+    results.push(...await timeAvailability(page,site,date,batch));
     await clickButton(page,BACK_BUTTON);
     await waitCalendar(page);
-    // Returning can preserve or clear selection; never blindly toggle.
-    for(const c of batch)await setSelected(page,c,false);
-    await assertOnlyBatchSelected(page,[],date);
+    // Only a fully read date may survive a stale selection on the return trip.
+    // Never relax the checks before opening the time grid.
+    try{
+      if(site==='bunkyo' && offset+batch.length>=selected.length){
+        // A half-restored selection cannot be toggled safely. Redraw the
+        // next date instead of waiting for each stale checkbox in turn.
+        const inconsistent=await page.evaluate(()=>[...document.querySelectorAll('table td label')]
+          .some(l=>{
+            const box=l.querySelector('input[type="checkbox"]');
+            return box && box.checked!==l.classList.contains('active');
+          }));
+        if(inconsistent)throw new SelectionMismatch('戻り時の選択状態不一致');
+      }
+      for(const c of batch)await setSelected(page,c,false);
+      await assertOnlyBatchSelected(page,[],date);
+    }catch(error){
+      if(site!=='bunkyo'||!(error instanceof SelectionMismatch||error.cause instanceof SelectionMismatch)||
+         offset+batch.length<selected.length)throw error;
+      await ensureNoChallenge(page);
+      if((await visibleModalDetails(page)).length)throw error;
+      console.log('Calendar reset after completed date: '+date);
+      return {results,reset:true};
+    }
     if(delayMs)await page.waitForTimeout(delayMs);
   }
-  return results;
+  return {results,reset:false};
 }
 
 async function displayRange(page,site,startDate){
@@ -322,6 +356,7 @@ async function displayRange(page,site,startDate){
     const expected=`${m[1]}/${Number(m[2])}/${Number(m[3])}`;
     return tables.some(t=>t.innerText.startsWith(expected));
   },startDate,{timeout:NAVIGATION_TIMEOUT_MS});
+  await waitUnmasked(page);
   await ensureNoChallenge(page);
 }
 
@@ -374,23 +409,69 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
   const newPage=()=>browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
   let page=await newPage();
   let calendarRestarts=0;
+  let needsReset=false;
+  async function reopen(){
+    await page.close();
+    page=await newPage();
+    await page.waitForTimeout(Math.max(1500,delayMs));
+    await enterCalendar(page,site);
+    needsReset=false;
+  }
+  async function showCleanRange(start){
+    if(needsReset&&delayMs)await page.waitForTimeout(delayMs);
+    await displayRange(page,site,start);
+    if(!needsReset)return;
+    // The public Display action rebuilds the table. Reuse it only if both
+    // representations of every selection have been cleared by the site.
+    if((await visibleModalDetails(page)).length)throw Error('カレンダー再表示時にダイアログを検出');
+    const dirty=await page.locator('table td label.active, table td label input[type="checkbox"]:checked').count();
+    if(dirty){
+      console.log('Calendar reopen after stale redraw: '+start);
+      await reopen();
+      await displayRange(page,site,start);
+    }
+    await assertOnlyBatchSelected(page,[],start);
+    needsReset=false;
+  }
   const raw=[];
   const inspected=new Set();
+  const completedDates=new Set();
   try{
     await enterCalendar(page,site);
-    const starts=site==='bunkyo'?[from,addDays(from,30),addDays(from,60)]:[from];
-    for(const start of starts){
-      if(start>until)continue;
-      await displayRange(page,site,start);
-      const result=await dayCandidates(page,site,until,from);
+    // The initial calendar can show just a week while the month loads.
+    // Advance only over dates actually returned, never by a fixed 30 days.
+    let next=from;
+    while(next<=until){
+      const start=next;
+      await showCleanRange(start);
+      const result=await dayCandidates(page,site,until,start);
       for(const day of result.inspected)inspected.add(day);
-      for(const date of [...new Set(result.candidates.map(x=>x.date))].sort()){
+      if(site==='bunkyo'){
+        if(!inspected.has(start))throw Error('カレンダーの対象日が取得できません: '+start);
+        do{next=addDays(next,1);}while(next<=until&&inspected.has(next));
+      }else{
+        next=addDays(until,1);
+      }
+      const dates=[...new Set(result.candidates.map(x=>x.date))].sort();
+      console.log('Scan range '+site+' '+start+' days='+result.inspected.length+' candidates='+dates.length);
+      for(const date of dates){
+        if(completedDates.has(date))continue;
         // Earlier dates may have changed the calendar's DOM or availability.
         // Resolve the current coordinates again before inspecting each date.
         const inspect=async()=>{
-          const fresh=await dayCandidates(page,site,date,date);
+          if(needsReset)await showCleanRange(date);
+          let fresh=await dayCandidates(page,site,date,date);
+          if(site==='bunkyo'&&!fresh.inspected.includes(date)){
+            // The site's back button can restore a different date range.
+            await displayRange(page,site,date);
+            fresh=await dayCandidates(page,site,date,date);
+          }
           if(!fresh.inspected.includes(date))throw Error('カレンダーから対象日が消失: '+date);
-          return selectAndInspectDate(page,site,fresh.candidates,date,delayMs);
+          const {results,reset}=await selectAndInspectDate(page,site,fresh.candidates,date,delayMs);
+          needsReset=reset;
+          completedDates.add(date);
+          console.log('Scan complete '+site+' '+date+' dates='+completedDates.size);
+          return results;
         };
         try{
           raw.push(...await inspect());
@@ -406,10 +487,7 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
           if((await visibleModalDetails(page)).length)throw error;
           calendarRestarts++;
           console.log('Calendar recovery '+calendarRestarts+'/3: '+reason);
-          await page.close();
-          page=await newPage();
-          await page.waitForTimeout(1500);
-          await enterCalendar(page,site);
+          await reopen();
           await displayRange(page,site,start);
           raw.push(...await inspect());
         }

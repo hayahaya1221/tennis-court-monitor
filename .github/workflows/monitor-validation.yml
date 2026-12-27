@@ -31,7 +31,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,10 +42,12 @@ jobs:
         run: npm test
       - name: Install browser
         run: npx playwright install --with-deps chromium
+      - name: Check calendar recovery offline
+        run: node checks/bunkyo-return.mjs
       - name: Read-only live smoke test (LINE disabled)
         id: smoke
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 40
         env:
           TARGET_SITES: bunkyo,sotobori
           STATE_PATH: /tmp/tennis-validation-seen.json
@@ -55,6 +57,7 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/tennis-smoke.log ]; then
+            grep -E '^(Scan |Calendar reset|Calendar reopen)' /tmp/tennis-smoke.log | tail -12 || true
             grep -E '"(site|status|daysInspected|matching|new|delivered|reason)"' /tmp/tennis-smoke.log | head -30 | tee -a "$GITHUB_STEP_SUMMARY" || true
           fi
       - name: Open or update failure issue (main only)

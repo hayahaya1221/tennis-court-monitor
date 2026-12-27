@@ -12,7 +12,7 @@ export function monthKey(text) {
   return String(year)+'-'+String(month).padStart(2,'0');
 }
 
-const statuses=new Set(['○','〇','△','×','抽選','確認中','開放','保守','休館','-']);
+const statuses=new Set(['○','〇','△','×','抽選','抽選（締切）','抽選(締切)','確認中','開放','保守','休館','-']);
 
 // The public month calendar has one weekday header, then pairs of rows
 // containing the day number and the day-level status respectively.

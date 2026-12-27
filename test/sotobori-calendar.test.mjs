@@ -31,3 +31,10 @@ test('unknown or incomplete grids cannot be reported as empty',()=>{
   assert.throws(()=>parseMonthGrid(calendar({15:'?'}),'2026-12','2026-12-15','2027-02-15'));
   assert.throws(()=>parseMonthGrid(calendar().slice(0,-2),'2026-12','2026-12-15','2027-02-15'));
 });
+
+test('closed lotteries do not hide other first-come candidates',()=>{
+  const dates=calendar({15:'抽選（締切）',16:'抽選(締切)',17:'○'});
+  const result=parseMonthGrid(dates,'2026-12','2026-12-15','2027-02-15');
+  assert.deepEqual(result.candidates.map(c=>c.date),['2026-12-17']);
+  assert.throws(()=>parseMonthGrid(calendar({15:'抽選（不明）'}),'2026-12','2026-12-15','2027-02-15'));
+});

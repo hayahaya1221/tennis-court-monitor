@@ -6,7 +6,7 @@ const COURTS=[
   {name:'Bコート',label:'Bコート（児童遊園側）'}
 ];
 const WAIT=30000;
-const NEGATIVE=/^(?:×|休館|保守|開放|確認中|-|抽選(?:[（(]\s*\d+\s*[）)])?)$/;
+const NEGATIVE=/^(?:×|休館|保守|開放|確認中|-|抽選(?:[（(]\s*(?:\d+|締切)\s*[）)])?)$/;
 
 export function parseDailyGrid(rows) {
   let result=null;

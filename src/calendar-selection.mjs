@@ -1,3 +1,5 @@
+export class SelectionMismatch extends Error {}
+
 // The site's label click toggles selection. Clicking an already selected
 // cell can therefore undo a valid selection. Inspect both representations
 // and only click when the cell is in a consistent, opposite state.
@@ -8,7 +10,7 @@ export async function setCalendarSelection({read,click,pause},desired,{attempts=
       await pause();
       state=await read();
     }
-    if(state.active!==state.checked)throw Error('選択状態の表示が一致しません');
+    if(state.active!==state.checked)throw new SelectionMismatch('選択状態の表示が一致しません');
     if(state.checked===desired)return;
     if(state.disabled)throw Error('選択対象が無効になりました');
     await click();

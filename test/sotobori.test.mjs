@@ -26,3 +26,10 @@ test('Sotobori notices are distinct from Bunkyo and contain correct URL',()=>{
   assert.equal(novelSlots(slots,['bunkyo|2026-12-18|18-21|Aコート']).length,1);
   assert.equal(novelSlots(slots,['sotobori|2026-12-18|18-21|Aコート']).length,0);
 });
+
+test('closed lottery is not a vacancy, unknown lottery labels still fail',()=>{
+  for(const status of ['抽選（締切）','抽選(締切)']){
+    assert.equal(parseDailyGrid(grid(c(status,true))),false);
+  }
+  assert.throws(()=>parseDailyGrid(grid(c('抽選（不明）'))));
+});
