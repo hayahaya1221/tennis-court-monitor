@@ -15,15 +15,15 @@ const court='第１コート平日';
 function table(start,stale){
   const dates=Array.from({length:30},(_,i)=>addDays(start,i));
   const headers=dates.map(d=>'<th>'+d.slice(5).replace('-','/')+'</th>').join('');
-  const cells=dates.map((d,i)=>start===from && i<2
-    ? '<td><label class="some '+(stale?'active':'')+'" onclick="this.classList.toggle(\'active\')"><input type="checkbox"></label></td>'
+  const cells=dates.map((d,i)=>dates[i]<=addDays(from,1)
+    ? '<td><label class="some '+(stale?'active':'')+'" onchange="this.classList.toggle(\'active\')"><input type="checkbox"></label></td>'
     : '<td>×</td>').join('');
   return '<table><caption>'+start.split('-').map(Number).join('/')+'</caption>'+
     '<thead><tr><th></th><th></th>'+headers+'</tr></thead>'+
     '<tbody><tr><td>'+court+'</td><td></td>'+cells+'</tr></tbody></table>';
 }
 
-async function simulate(incomplete){
+async function simulate(incomplete,sticky=false){
   let pages=0;
   const visits=[];
   const adapter={newPage:async opts=>{
@@ -41,7 +41,7 @@ async function simulate(incomplete){
           <label class="custom-control-label">竹早テニスコート（平日）</label>
           <button onclick="location.href='${calendar}'">次へ進む</button>`;
       }else if(path===calendar){
-        const ranges=Object.fromEntries([0,30,60].map(n=>[addDays(from,n),table(addDays(from,n),false)]));
+        const ranges=Object.fromEntries([0,1,30,60].map(n=>[addDays(from,n),table(addDays(from,n),sticky&&returned)]));
         html=`<body class="loading-indicator"><button>1ヶ月</button>
           <input id="SearchCondition_StartDate">
           <button onclick="grid.innerHTML=ranges[SearchCondition_StartDate.value]">表示</button>
@@ -62,12 +62,13 @@ async function simulate(incomplete){
     return page;
   }};
   const result=await scanSite(adapter,'bunkyo',from,{delayMs:0});
-  assert.deepEqual(visits,[1,2]);
+  assert.deepEqual(visits,sticky?[1,2]:[1,1]);
   assert.deepEqual(result.raw,[{date:from,court:'第１コート'},{date:addDays(from,1),court:'第１コート'}]);
   assert.equal(result.daysInspected,63);
 }
 try{
   await simulate(false);
+  await simulate(false,true);
   await assert.rejects(simulate(true),/時間帯画面に対象コートがありません/);
   console.log('Bunkyo return and incomplete-grid checks passed.');
 }finally{await browser.close();}

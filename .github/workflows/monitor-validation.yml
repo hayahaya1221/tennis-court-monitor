@@ -7,7 +7,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +23,7 @@ jobs:
       - name: Read-only live smoke test (LINE disabled)
         id: smoke
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 40
         env:
           TARGET_SITES: bunkyo,sotobori
           STATE_PATH: /tmp/tennis-validation-seen.json
@@ -33,6 +33,7 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/tennis-smoke.log ]; then
+            grep -E '^(Scan |Calendar reset|Calendar reopen|Calendar recovery)' /tmp/tennis-smoke.log | tail -100 || true
             grep -E '"(site|status|daysInspected|matching|new|delivered|reason)"' /tmp/tennis-smoke.log | head -30 | tee -a "$GITHUB_STEP_SUMMARY" || true
           fi
       - name: Fail when live smoke fails

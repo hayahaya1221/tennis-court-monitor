@@ -10,7 +10,7 @@ const SELECTION_SETTLE_MS = 3000;
 const NAVIGATION_TIMEOUT_MS = 60000;
 const NO_DATE_SELECTED_MESSAGE = '照会または申込をする日を選択してください。';
 
-// Both spellings occur in the facility UI. A visible table can still be masked.
+// Handle both spellings of the loading class. A visible table can still be masked.
 const LOADING_MASK='body.loading-indicator, body.Loading-indicator';
 async function waitUnmasked(page){
   await page.locator(LOADING_MASK).waitFor({state:'detached',timeout:NAVIGATION_TIMEOUT_MS});
@@ -316,10 +316,20 @@ async function selectAndInspectDate(page,site,candidates,date,delayMs){
     // Only a fully read date may survive a stale selection on the return trip.
     // Never relax the checks before opening the time grid.
     try{
+      if(site==='bunkyo' && offset+batch.length>=selected.length){
+        // A half-restored selection cannot be toggled safely. Redraw the
+        // next date instead of waiting for each stale checkbox in turn.
+        const inconsistent=await page.evaluate(()=>[...document.querySelectorAll('table td label')]
+          .some(l=>{
+            const box=l.querySelector('input[type="checkbox"]');
+            return box && box.checked!==l.classList.contains('active');
+          }));
+        if(inconsistent)throw new SelectionMismatch('戻り時の選択状態不一致');
+      }
       for(const c of batch)await setSelected(page,c,false);
       await assertOnlyBatchSelected(page,[],date);
     }catch(error){
-      if(site!=='bunkyo'||!(error.cause instanceof SelectionMismatch)||
+      if(site!=='bunkyo'||!(error instanceof SelectionMismatch||error.cause instanceof SelectionMismatch)||
          offset+batch.length<selected.length)throw error;
       await ensureNoChallenge(page);
       if((await visibleModalDetails(page)).length)throw error;
@@ -407,25 +417,41 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
     await enterCalendar(page,site);
     needsReset=false;
   }
+  async function showCleanRange(start){
+    if(needsReset&&delayMs)await page.waitForTimeout(delayMs);
+    await displayRange(page,site,start);
+    if(!needsReset)return;
+    // The public Display action rebuilds the table. Reuse it only if both
+    // representations of every selection have been cleared by the site.
+    if((await visibleModalDetails(page)).length)throw Error('カレンダー再表示時にダイアログを検出');
+    const dirty=await page.locator('table td label.active, table td label input[type="checkbox"]:checked').count();
+    if(dirty){
+      console.log('Calendar reopen after stale redraw: '+start);
+      await reopen();
+      await displayRange(page,site,start);
+    }
+    await assertOnlyBatchSelected(page,[],start);
+    needsReset=false;
+  }
   const raw=[];
   const inspected=new Set();
+  const completedDates=new Set();
   try{
     await enterCalendar(page,site);
     const starts=site==='bunkyo'?[from,addDays(from,30),addDays(from,60)]:[from];
     for(const start of starts){
       if(start>until)continue;
-      if(needsReset)await reopen();
-      await displayRange(page,site,start);
+      await showCleanRange(start);
       const result=await dayCandidates(page,site,until,from);
       for(const day of result.inspected)inspected.add(day);
-      for(const date of [...new Set(result.candidates.map(x=>x.date))].sort()){
+      const dates=[...new Set(result.candidates.map(x=>x.date))].sort();
+      console.log('Scan range '+site+' '+start+' days='+result.inspected.length+' candidates='+dates.length);
+      for(const date of dates){
+        if(completedDates.has(date))continue;
         // Earlier dates may have changed the calendar's DOM or availability.
         // Resolve the current coordinates again before inspecting each date.
         const inspect=async()=>{
-          if(needsReset){
-            await reopen();
-            await displayRange(page,site,start);
-          }
+          if(needsReset)await showCleanRange(date);
           let fresh=await dayCandidates(page,site,date,date);
           if(site==='bunkyo'&&!fresh.inspected.includes(date)){
             // The site's back button can restore a different date range.
@@ -435,6 +461,8 @@ export async function scanSite(browser,site,from,{delayMs=800}={}){
           if(!fresh.inspected.includes(date))throw Error('カレンダーから対象日が消失: '+date);
           const {results,reset}=await selectAndInspectDate(page,site,fresh.candidates,date,delayMs);
           needsReset=reset;
+          completedDates.add(date);
+          console.log('Scan complete '+site+' '+date+' dates='+completedDates.size);
           return results;
         };
         try{
