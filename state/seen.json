@@ -4,17 +4,15 @@
     "bunkyo": {
       "seen": [
         "bunkyo|2027-02-06|18-21|第３コート",
-        "bunkyo|2027-02-07|18-21|第２コート",
-        "bunkyo|2027-02-11|18-21|第３コート",
-        "bunkyo|2027-02-13|18-21|第３コート",
         "bunkyo|2027-02-13|18-21|第３コート",
         "bunkyo|2027-02-14|18-21|第２コート",
         "bunkyo|2027-02-14|18-21|第３コート",
-        "bunkyo|2027-02-14|18-21|第４コート"
+        "bunkyo|2027-02-20|18-21|第３コート",
+        "bunkyo|2027-02-21|18-21|第３コート"
       ],
       "lastErrorDay": "2026-12-28",
-      "lastSuccess": "2026-12-15 10:48:27 JST",
-      "daysInspected": 40
+      "lastSuccess": "2026-12-28 10:02:08 JST",
+      "daysInspected": 63
     },
     "sumida": {
       "seen": [],
@@ -23,7 +21,7 @@
     "sotobori": {
       "seen": [],
       "lastErrorDay": "2026-12-25",
-      "lastSuccess": "2026-12-28 05:39:32 JST",
+      "lastSuccess": "2026-12-28 10:02:08 JST",
       "daysInspected": 63
     }
   }
