@@ -11,8 +11,8 @@
         "bunkyo|2027-02-21|18-21|第３コート"
       ],
       "lastErrorDay": "2026-12-28",
-      "lastSuccess": "2026-12-28 17:03:39 JST",
-      "daysInspected": 63
+      "lastSuccess": "2026-12-29 03:58:37 JST",
+      "daysInspected": 62
     },
     "sumida": {
       "seen": [],
@@ -21,8 +21,8 @@
     "sotobori": {
       "seen": [],
       "lastErrorDay": "2026-12-25",
-      "lastSuccess": "2026-12-28 17:03:39 JST",
-      "daysInspected": 63
+      "lastSuccess": "2026-12-29 03:58:37 JST",
+      "daysInspected": 62
     }
   }
 }
