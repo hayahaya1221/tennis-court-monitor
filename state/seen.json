@@ -11,10 +11,10 @@
         "bunkyo|2027-02-21|18-21|第３コート"
       ],
       "lastErrorDay": "2026-12-28",
-      "lastSuccess": "2026-12-29 18:53:32 JST",
-      "daysInspected": 62,
+      "lastSuccess": "2026-12-30 02:35:28 JST",
+      "daysInspected": 61,
       "lastScope": "full",
-      "lastFullSuccess": "2026-12-29 18:53:32 JST"
+      "lastFullSuccess": "2026-12-30 02:35:28 JST"
     },
     "sumida": {
       "seen": [],
@@ -23,13 +23,15 @@
     "sotobori": {
       "seen": [],
       "lastErrorDay": "2026-12-29",
-      "lastSuccess": "2026-12-29 03:58:37 JST",
-      "daysInspected": 62
+      "lastSuccess": "2026-12-30 02:35:28 JST",
+      "daysInspected": 61,
+      "lastScope": "full",
+      "lastFullSuccess": "2026-12-30 02:35:28 JST"
     }
   },
   "cadence": {
-    "startedAt": 1798538012004,
-    "finishedAt": 1798539416568,
-    "fullStartedAt": 1798538012004
+    "startedAt": 1798565728910,
+    "finishedAt": 1798567216917,
+    "fullStartedAt": 1798565728910
   }
 }
