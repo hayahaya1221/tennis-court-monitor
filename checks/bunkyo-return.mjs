@@ -23,7 +23,7 @@ function table(start,stale,length=30){
     '<tbody><tr><td>'+court+'</td><td></td>'+cells+'</tr></tbody></table>';
 }
 
-async function simulate(incomplete,sticky=false){
+async function simulate(incomplete,sticky=false,near=false){
   let pages=0;
   const visits=[];
   const adapter={newPage:async opts=>{
@@ -64,14 +64,15 @@ async function simulate(incomplete,sticky=false){
     });
     return page;
   }};
-  const result=await scanSite(adapter,'bunkyo',from,{delayMs:0});
+  const result=await scanSite(adapter,'bunkyo',from,{delayMs:0,until:near?addDays(from,13):undefined});
   assert.deepEqual(visits,sticky?[1,2]:[1,1]);
   assert.deepEqual(result.raw,[{date:from,court:'第１コート'},{date:addDays(from,1),court:'第１コート'}]);
-  assert.equal(result.daysInspected,63);
+  assert.equal(result.daysInspected,near?14:63);
 }
 try{
   await simulate(false);
   await simulate(false,true);
+  await simulate(false,false,true);
   await assert.rejects(simulate(true),/時間帯画面に対象コートがありません/);
   console.log('Bunkyo return and incomplete-grid checks passed.');
 }finally{await browser.close();}

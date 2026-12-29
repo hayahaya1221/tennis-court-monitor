@@ -103,9 +103,9 @@ async function daily(page,court,date){
   return parseDailyGrid(rows);
 }
 
-export async function scanSotobori(browser,from,{delayMs=1000}={}){
-  const until=addMonths(from,2),raw=[],days=new Set();
-  const months=searchMonths(from);
+export async function scanSotobori(browser,from,{delayMs=1000,until=addMonths(from,2)}={}){
+  const raw=[],days=new Set();
+  const months=searchMonths(from).filter(month=>month<=until.slice(0,7));
   for(const court of COURTS){
     const page=await browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
     try{

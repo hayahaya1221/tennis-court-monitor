@@ -2,43 +2,93 @@ name: Tennis court availability
 on:
   workflow_dispatch:
   schedule:
-    # Every hour at minute 17 (UTC); avoid the busiest minute of the hour.
-    - cron: '17 * * * *'
-
-concurrency:
-  group: tennis-monitor
-  cancel-in-progress: false
+    # Four chances per hour, spread away from the top of the hour.
+    # The state gate below decides whether a site should be contacted.
+    - cron: '7,22,37,52 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tennis-monitor.yml'
+      - 'src/notify.mjs'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Check only the two GET endpoints on deployment. Never send a test push.
+  quota-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify LINE quota access without disclosing account usage
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {readBudget} from './src/notify.mjs';
+          const budget=await readBudget(process.env.LINE_CHANNEL_ACCESS_TOKEN);
+          if(!budget.slots)console.warn('::warning::LINE vacancy notification budget is exhausted');
+          else console.log('LINE quota and usage checks passed. No message sent.');
+          JS
+
   monitor:
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: tennis-monitor
+      cancel-in-progress: false
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Queued runs must see the most recently persisted deduplication state.
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install
-      - run: npx playwright install --with-deps chromium
+      - name: Choose scan window before installing Chromium
+        id: plan
+        run: |
+          node --input-type=module <<'JS'
+          import {appendFileSync,readFileSync} from 'node:fs';
+          import {planScan} from './src/cadence.mjs';
+          const state=JSON.parse(readFileSync('state/seen.json','utf8'));
+          const scope=process.env.GITHUB_EVENT_NAME==='workflow_dispatch'?'full':planScan(state.cadence);
+          console.log('Selected scope: '+scope);
+          appendFileSync(process.env.GITHUB_OUTPUT,'scope='+scope+'\n');
+          JS
+      - if: steps.plan.outputs.scope != 'skip'
+        run: npm install --ignore-scripts
+      - if: steps.plan.outputs.scope != 'skip'
+        run: npx playwright install --with-deps chromium
       - name: Check availability
+        if: steps.plan.outputs.scope != 'skip'
         run: npm run check
         env:
           STATE_PATH: state/seen.json
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
-          TARGET_SITES: 'bunkyo,sotobori'
+          SCAN_SCOPE: ${{ steps.plan.outputs.scope }}
+          TARGET_SITES: 'sotobori,bunkyo'
           REQUIRE_LINE: '1'
           BETWEEN_DAY_REQUESTS_MS: '1000'
       - name: Keep deduplication state for the next run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.plan.outputs.scope != 'skip' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state/seen.json
           if ! git diff --cached --quiet; then
             git commit -m "Update tennis availability monitoring state"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi

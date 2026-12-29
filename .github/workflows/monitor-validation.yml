@@ -25,7 +25,8 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: tennis-monitor-validation-${{ github.ref }}
+  # Main-branch smoke tests and production must not scan the sites in parallel.
+  group: ${{ github.ref == 'refs/heads/main' && 'tennis-monitor' || format('tennis-monitor-validation-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:

@@ -404,8 +404,7 @@ async function enterCalendar(page,site){
 }
 
 /** If any date fails, throw: incomplete scans must never be treated as "no availability". */
-export async function scanSite(browser,site,from,{delayMs=800}={}){
-  const until=addMonths(from,2);
+export async function scanSite(browser,site,from,{delayMs=800,until=addMonths(from,2)}={}){
   const newPage=()=>browser.newPage({locale:'ja-JP',timeZoneId:'Asia/Tokyo'});
   let page=await newPage();
   let calendarRestarts=0;
