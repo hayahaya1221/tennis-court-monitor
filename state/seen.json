@@ -23,15 +23,15 @@
     "sotobori": {
       "seen": [],
       "lastErrorDay": "2026-12-29",
-      "lastSuccess": "2027-01-02 11:44:34 JST",
+      "lastSuccess": "2027-01-02 18:39:32 JST",
       "daysInspected": 60,
       "lastScope": "full",
-      "lastFullSuccess": "2027-01-02 11:44:34 JST"
+      "lastFullSuccess": "2027-01-02 18:39:32 JST"
     }
   },
   "cadence": {
-    "startedAt": 1798857874068,
-    "finishedAt": 1798857927135,
-    "fullStartedAt": 1798857874068
+    "startedAt": 1798882772120,
+    "finishedAt": 1798882818750,
+    "fullStartedAt": 1798882772120
   }
 }
